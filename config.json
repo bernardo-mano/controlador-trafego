@@ -1,0 +1,25 @@
+{
+  "abordagens": {
+    "norte": [[0.40, 0.05], [0.60, 0.05], [0.60, 0.40], [0.40, 0.40]],
+    "sul":   [[0.40, 0.60], [0.60, 0.60], [0.60, 0.95], [0.40, 0.95]],
+    "leste": [[0.62, 0.42], [0.95, 0.42], [0.95, 0.58], [0.62, 0.58]],
+    "oeste": [[0.05, 0.42], [0.38, 0.42], [0.38, 0.58], [0.05, 0.58]]
+  },
+  "fases": {
+    "NS": ["norte", "sul"],
+    "LO": ["leste", "oeste"]
+  },
+  "faixas": {
+    "norte": 2, "sul": 2, "leste": 1, "oeste": 1
+  },
+  "sinal": {
+    "amarelo": 3.0,
+    "todo_vermelho": 2.0,
+    "perdido_partida": 2.0,
+    "verde_min": 10.0,
+    "verde_max": 60.0,
+    "ciclo_min": 40.0,
+    "ciclo_max": 120.0,
+    "fluxo_saturacao_vph": 1800.0
+  }
+}
