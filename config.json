@@ -20,6 +20,6 @@
     "verde_max": 60.0,
     "ciclo_min": 40.0,
     "ciclo_max": 120.0,
-    "fluxo_saturacao_vph": 1800.0
+    "fluxo_saturacao_vph": 1500.0
   }
 }

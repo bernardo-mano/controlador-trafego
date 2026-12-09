@@ -5,7 +5,8 @@ Pré-requisitos:  pip install eclipse-sumo traci sumolib
 Uso:
   python sumo_experimento.py preparar                       # gera a rede do cruzamento
   python sumo_experimento.py comparar --repeticoes 5        # compara os 3 métodos nos 4 cenários
-  python sumo_experimento.py comparar --gui --repeticoes 1  # acompanhar no sumo-gui
+  python sumo_experimento.py comparar --cenarios alta desbalanceada --repeticoes 5
+  python sumo_experimento.py visualizar --cenario media --metodo agente_q --atraso 50  # assistir no sumo-gui
   python sumo_experimento.py treinar --episodios 200 --saida agente_sumo.json
 
 O cruzamento tem 4 abordagens (N, S, E, W) com o número de faixas definido em config.json.
@@ -151,7 +152,7 @@ def _filas(traci, lanes):
 
 
 def executar(cfg, demandas, ctrl, semente: int, escala: float = 1.0, gui: bool = False,
-             duracao: int = 3600, limite: int = 5400) -> dict:
+             duracao: int = 3600, limite: int = 5400, atraso_gui_ms: int = 0) -> dict:
     """Roda uma simulação e devolve métricas. `demandas`: veíc./h por faixa, por fase."""
     import sumolib
     import traci
@@ -159,10 +160,13 @@ def executar(cfg, demandas, ctrl, semente: int, escala: float = 1.0, gui: bool =
     tmp = Path(tempfile.mkdtemp(prefix="sumo_"))
     rotas, trip = tmp / "rotas.rou.xml", tmp / "tripinfo.xml"
     escrever_rotas(rotas, cfg, [d * escala for d in demandas], duracao)
-    traci.start([sumolib.checkBinary("sumo-gui" if gui else "sumo"),
-                 "-n", str(REDE), "-r", str(rotas), "--tripinfo-output", str(trip),
-                 "--seed", str(semente), "--no-warnings", "--no-step-log",
-                 "--time-to-teleport", "-1"])
+    cmd = [sumolib.checkBinary("sumo-gui" if gui else "sumo"),
+           "-n", str(REDE), "-r", str(rotas), "--tripinfo-output", str(trip),
+           "--seed", str(semente), "--no-warnings", "--no-step-log",
+           "--time-to-teleport", "-1"]
+    if gui:                                   # inicia sozinho e fecha ao terminar
+        cmd += ["--start", "--quit-on-end", "--delay", str(atraso_gui_ms)]
+    traci.start(cmd)
     try:
         tls, grupos, lanes = _estrutura_semaforo(traci, cfg)
         estados = {f: ("".join("G" if g == f else "r" for g in grupos),
@@ -215,7 +219,9 @@ def cmd_comparar(args):
     agente = AgenteQ.carregar(args.agente)
     n = len(cfg.fases)
     linhas, resumo = [], {}
-    for nome, dem in cenarios(n).items():
+    todos = cenarios(n)
+    selecionados = {k: todos[k] for k in (args.cenarios or todos)}
+    for nome, dem in selecionados.items():
         for rep in range(args.repeticoes):
             metodos = [CtrlFixo(), CtrlWebster(cfg, [d * args.escala for d in dem]),
                        CtrlAgente(cfg, agente)]
@@ -226,15 +232,32 @@ def cmd_comparar(args):
                 print(f"{nome:14} {ctrl.nome:9} rep {rep}: espera {m['espera_media_s']:.1f}s "
                       f"fila {m['fila_media_veic']:.1f} concluídos {m['concluidos']} pendentes {m['pendentes']}")
     PASTA.mkdir(exist_ok=True)
-    with open(PASTA / "resultados_sumo.csv", "w", newline="") as f:
+    with open(PASTA / args.csv, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(linhas[0]))
         w.writeheader()
         w.writerows(linhas)
     print(f"\n{'Cenário':<15}{'Fixo 30s':>10}{'Webster':>10}{'Agente Q':>10}   (espera média, s/veículo)")
-    for nome in cenarios(n):
+    for nome in selecionados:
         v = [np.mean(resumo[(nome, m)]) for m in ("fixo_30s", "webster", "agente_q")]
         print(f"{nome:<15}{v[0]:>10.1f}{v[1]:>10.1f}{v[2]:>10.1f}")
-    print(f"Detalhes em {PASTA / 'resultados_sumo.csv'}")
+    print(f"Detalhes em {PASTA / args.csv}")
+
+
+def cmd_visualizar(args):
+    """Roda UMA simulação no sumo-gui, com atraso por passo, para acompanhar/gravar."""
+    cfg, _ = carregar_config(args.config)
+    n = len(cfg.fases)
+    dem = cenarios(n)[args.cenario]
+    if args.metodo == "fixo_30s":
+        ctrl = CtrlFixo()
+    elif args.metodo == "webster":
+        ctrl = CtrlWebster(cfg, [d * args.escala for d in dem])
+    else:
+        ctrl = CtrlAgente(cfg, AgenteQ.carregar(args.agente))
+    m = executar(cfg, dem, ctrl, semente=1000, escala=args.escala, gui=True,
+                 atraso_gui_ms=args.atraso)
+    print(f"{args.cenario} / {ctrl.nome}: espera {m['espera_media_s']:.1f}s "
+          f"fila {m['fila_media_veic']:.1f} concluídos {m['concluidos']} pendentes {m['pendentes']}")
 
 
 def cmd_treinar(args):
@@ -260,10 +283,21 @@ def main():
     p = sub.add_parser("preparar"); p.add_argument("--config", default="config.json"); p.set_defaults(func=cmd_preparar)
     c = sub.add_parser("comparar")
     c.add_argument("--config", default="config.json"); c.add_argument("--agente", default="agente_q.json")
-    c.add_argument("--repeticoes", type=int, default=5); c.add_argument("--gui", action="store_true")
+    c.add_argument("--repeticoes", type=int, default=5); c.add_argument("--gui", action="store_true", help=argparse.SUPPRESS)
+    c.add_argument("--csv", default="resultados_sumo.csv",
+                   help="nome do CSV de saída em sumo/ (use nomes diferentes para não sobrescrever)")
+    c.add_argument("--cenarios", nargs="+", choices=["baixa", "media", "alta", "desbalanceada"],
+                   help="roda só estes cenários (padrão: todos)")
     c.add_argument("--escala", type=float, default=1.0,
                    help="multiplica a demanda (ex.: 0.7 se a rede saturar com a demanda original)")
     c.set_defaults(func=cmd_comparar)
+    v = sub.add_parser("visualizar", help="uma simulação no sumo-gui, em velocidade assistível")
+    v.add_argument("--config", default="config.json"); v.add_argument("--agente", default="agente_q.json")
+    v.add_argument("--cenario", choices=["baixa", "media", "alta", "desbalanceada"], default="media")
+    v.add_argument("--metodo", choices=["fixo_30s", "webster", "agente_q"], default="agente_q")
+    v.add_argument("--atraso", type=int, default=50, help="ms por passo de simulação (0 = o mais rápido)")
+    v.add_argument("--escala", type=float, default=1.0)
+    v.set_defaults(func=cmd_visualizar)
     t = sub.add_parser("treinar")
     t.add_argument("--config", default="config.json"); t.add_argument("--saida", default="agente_sumo.json")
     t.add_argument("--inicial", default=None, help="agente para continuar o treino (ex.: agente_q.json)")
