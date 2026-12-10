@@ -49,6 +49,12 @@ a tabela aprendida só vale para o número de fases com que foi treinada.
 
 ## Resultado do simulador (config de exemplo, 10 repetições)
 
+rodar simulador
+
+```bash
+python sumo_experimento.py comparar --repeticoes 1 --gui
+```
+
 Atraso médio em segundos por veículo (menor é melhor):
 
 | Cenário | Fixo 30 s | Webster | Agente Q |
